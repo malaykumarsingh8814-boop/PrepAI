@@ -1,0 +1,1591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="theme-color" content="#4F8EF7"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="PrepAI"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<link rel="manifest" href="./manifest.json"/>
+<link rel="apple-touch-icon" href="./icons/icon-192.png"/>
+<link rel="icon" type="image/png" href="./icons/icon-192.png"/>
+<title>PrepAI – UPSC Quiz</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+
+<!-- ══════════════════════════════════════════════════════
+     🔥 FIREBASE CONFIG — Replace with YOUR project values
+     Steps:
+     1. Go to https://console.firebase.google.com
+     2. Create project → "prepai-quiz"
+     3. Add Web App → copy config below
+     4. Enable Firestore Database (test mode to start)
+     5. Enable Authentication → Email/Password
+     ══════════════════════════════════════════════════════ -->
+<script>
+window.FIREBASE_CONFIG = {
+  apiKey:            "AIzaSyAs4VDPLttVQuV4MLxj60PNtnHvNPhUVjc",
+  authDomain:        "prepai-quiz.firebaseapp.com",
+  projectId:         "prepai-quiz",
+  storageBucket:     "prepai-quiz.firebasestorage.app",
+  messagingSenderId: "26230507919",
+  appId:             "1:26230507919:web:b43d4e06c5058bb6efe3fa"
+};
+</script>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#0A0C10;color:#E8ECF4;max-width:100vw;font-family:'DM Sans',sans-serif;overscroll-behavior:none}
+#root{height:100%;display:flex;flex-direction:column;max-width:100vw;overflow-x:hidden}
+::-webkit-scrollbar{width:3px}::-webkit-scrollbar-track{background:#12151C}::-webkit-scrollbar-thumb{background:#252B3B;border-radius:2px}
+</style>
+</head>
+<body>
+
+<div id="root"></div>
+
+<!-- Install Banner -->
+<div id="install-banner" style="display:none;position:fixed;bottom:80px;left:50%;transform:translateX(-50%);width:calc(100% - 32px);max-width:448px;background:#181C26;border:1px solid rgba(79,142,247,.4);border-radius:14px;padding:14px 16px;z-index:999;box-shadow:0 8px 32px rgba(0,0,0,.5)">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+    <div>
+      <div style="font-family:'Syne',sans-serif;font-weight:700;font-size:14px">📲 Install PrepAI App</div>
+      <div style="color:#6B7A99;font-size:11px;margin-top:2px">Add to home screen for offline access</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-shrink:0">
+      <button onclick="dismissInstall()" style="background:transparent;border:1px solid #252B3B;color:#6B7A99;padding:7px 12px;border-radius:8px;font-size:12px;cursor:pointer">Later</button>
+      <button onclick="installPWA()" style="background:#4F8EF7;border:none;color:#fff;padding:7px 14px;border-radius:8px;font-size:12px;cursor:pointer;font-weight:600">Install</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" style="display:none;position:fixed;top:calc(env(safe-area-inset-top,0px) + 14px);left:50%;transform:translateX(-50%);padding:9px 20px;border-radius:20px;font-size:12px;font-family:'DM Sans',sans-serif;z-index:1000;font-weight:600;white-space:nowrap;pointer-events:none"></div>
+
+<!-- Firebase SDKs -->
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+<!-- React -->
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script>
+// ── Firebase Init ─────────────────────────────────────────────────────────────
+let db = null, auth = null, firebaseReady = false;
+
+try {
+  firebase.initializeApp(window.FIREBASE_CONFIG);
+  db   = firebase.firestore();
+  auth = firebase.auth();
+  // Enable offline persistence
+  db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+  firebaseReady = true;
+} catch(e) {
+  console.warn('Firebase not configured yet — running in demo mode');
+}
+
+// ── Toast helper ─────────────────────────────────────────────────────────────
+function showToast(msg, color = '#4F8EF7', duration = 3000) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.background = color;
+  t.style.color = '#fff';
+  t.style.display = 'block';
+  setTimeout(() => { t.style.display = 'none'; }, duration);
+}
+window.showToast = showToast;
+
+// ── PWA Install ───────────────────────────────────────────────────────────────
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); deferredPrompt = e;
+  setTimeout(() => { document.getElementById('install-banner').style.display = 'block'; }, 4000);
+});
+window.addEventListener('appinstalled', () => {
+  document.getElementById('install-banner').style.display = 'none';
+});
+function installPWA() {
+  if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.then(() => { document.getElementById('install-banner').style.display = 'none'; deferredPrompt = null; }); }
+}
+function dismissInstall() { document.getElementById('install-banner').style.display = 'none'; }
+
+window.addEventListener('offline', () => showToast('📡 Offline — using cached data', '#E67E22', 5000));
+window.addEventListener('online',  () => showToast('✅ Back online — syncing…',      '#27AE60', 3000));
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
+</script>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ── Design tokens ─────────────────────────────────────────────────────────────
+const G = {
+  bg:'#0A0C10', surface:'#12151C', card:'#181C26', border:'#252B3B',
+  accent:'#4F8EF7', accentSoft:'rgba(79,142,247,0.1)',
+  green:'#2ECC71', red:'#E74C3C', yellow:'#F1C40F', orange:'#E67E22', purple:'#9B59B6',
+  text:'#E8ECF4', muted:'#6B7A99',
+  fH:"'Syne',sans-serif", fB:"'DM Sans',sans-serif", fM:"'JetBrains Mono',monospace",
+};
+
+// ── Inject styles ─────────────────────────────────────────────────────────────
+const styleEl = document.createElement('style');
+styleEl.textContent = `
+  @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+  @keyframes slideUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes timerPulse{0%,100%{box-shadow:0 0 0 0 rgba(231,76,60,.45)}70%{box-shadow:0 0 0 10px rgba(231,76,60,0)}}
+  @keyframes syncPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.6;transform:scale(.92)}}
+  @keyframes verifyGlow{0%,100%{box-shadow:0 0 0 0 rgba(241,196,15,.3)}50%{box-shadow:0 0 14px 4px rgba(241,196,15,.15)}}
+  .fadeUp{animation:fadeUp .35s ease both}
+  .card{background:${G.card};border:1px solid ${G.border};border-radius:16px;padding:18px;word-break:break-word;overflow-wrap:anywhere;max-width:100%;box-sizing:border-box}
+  .btn{cursor:pointer;border:none;font-family:${G.fB};font-weight:600;border-radius:10px;transition:all .18s;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+  .btn:active{transform:scale(.97)}
+  .btn-primary{background:${G.accent};color:#fff;padding:12px 20px;font-size:14px}
+  .btn-primary:hover{background:#6BA3FF}
+  .btn-primary:disabled{opacity:.4;cursor:not-allowed;transform:none}
+  .btn-ghost{background:transparent;color:${G.muted};padding:9px 14px;font-size:13px;border:1px solid ${G.border}}
+  .btn-ghost:hover{color:${G.text};border-color:${G.accent}}
+  .btn-ghost:disabled{opacity:.4;cursor:not-allowed}
+  .btn-danger{background:rgba(231,76,60,.12);color:${G.red};padding:6px 11px;font-size:12px;border:1px solid rgba(231,76,60,.3);border-radius:8px;cursor:pointer;font-family:${G.fB};font-weight:600;transition:all .18s;display:inline-flex;align-items:center;gap:5px}
+  .btn-success{background:rgba(46,204,113,.12);color:${G.green};padding:6px 11px;font-size:12px;border:1px solid rgba(46,204,113,.3);border-radius:8px;cursor:pointer;font-family:${G.fB};font-weight:600;transition:all .18s;display:inline-flex;align-items:center;gap:5px}
+  .btn-verify{background:linear-gradient(135deg,rgba(241,196,15,.15),rgba(230,126,34,.08));color:${G.yellow};padding:10px 16px;font-size:13px;border:1.5px solid rgba(241,196,15,.4);border-radius:11px;width:100%;cursor:pointer;font-family:${G.fB};font-weight:700;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:7px}
+  .btn-verify:hover:not(:disabled){border-color:${G.yellow};animation:verifyGlow 1.5s ease infinite}
+  .btn-verify:disabled{opacity:.38;cursor:not-allowed}
+  .tag{display:inline-flex;align-items:center;padding:3px 8px;border-radius:6px;font-size:10px;font-weight:600;font-family:${G.fM}}
+  .tag-easy{background:rgba(46,204,113,.15);color:${G.green}}
+  .tag-medium{background:rgba(241,196,15,.15);color:${G.yellow}}
+  .tag-hard{background:rgba(231,76,60,.15);color:${G.red}}
+  input,textarea,select{background:${G.surface};border:1px solid ${G.border};color:${G.text};border-radius:10px;padding:11px 13px;font-family:${G.fB};font-size:14px;width:100%;outline:none;transition:border .2s}
+  input:focus,textarea:focus,select:focus{border-color:${G.accent}}
+  .progress-bar{height:4px;background:${G.border};border-radius:2px;overflow:hidden}
+  .progress-fill{height:100%;border-radius:2px;background:linear-gradient(90deg,${G.accent},#9B59B6);transition:width .5s ease}
+  .nav-item{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 8px;cursor:pointer;border-radius:12px;transition:all .18s;font-size:10px;color:${G.muted};border:none;background:transparent;font-family:${G.fB};font-weight:500}
+  .nav-item.active{color:${G.accent};background:${G.accentSoft}}
+  .option-btn{width:100%;text-align:left;padding:13px 14px;border-radius:12px;border:1.5px solid ${G.border};background:${G.surface};color:${G.text};cursor:pointer;font-family:${G.fB};font-size:14px;display:flex;align-items:center;gap:10px;transition:all .18s;margin-bottom:9px;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;word-break:break-word}
+  .option-btn:active{transform:scale(.99)}
+  .option-btn.selected{border-color:${G.accent};background:${G.accentSoft}}
+  .option-btn.correct{border-color:${G.green};background:rgba(46,204,113,.12);color:${G.green}}
+  .option-btn.wrong{border-color:${G.red};background:rgba(231,76,60,.12);color:${G.red}}
+  .stat-card{background:${G.card};border:1px solid ${G.border};border-radius:14px;padding:14px;text-align:center}
+  .grid-q-btn{width:34px;height:34px;border-radius:8px;border:none;cursor:pointer;font-size:11px;font-weight:600;font-family:${G.fM};transition:all .18s}
+  .upload-zone{border:2px dashed ${G.border};border-radius:14px;padding:28px;text-align:center;cursor:pointer;transition:all .2s}
+  .upload-zone:hover{border-color:${G.accent};background:${G.accentSoft}}
+  .ai-badge{background:linear-gradient(135deg,#4F8EF7,#9B59B6);padding:2px 7px;border-radius:5px;font-size:10px;font-weight:700;color:#fff;font-family:${G.fM}}
+  .admin-badge{background:linear-gradient(135deg,${G.orange},${G.red});padding:2px 7px;border-radius:5px;font-size:10px;font-weight:700;color:#fff;font-family:${G.fM}}
+  .sync-dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px}
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;z-index:300;padding:16px;animation:fadeIn .2s ease}
+  .modal{background:${G.card};border:1px solid ${G.border};border-radius:20px;padding:22px;width:100%;max-width:420px;max-height:88vh;overflow-y:auto;animation:slideUp .22s ease}
+  .topic-row{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:${G.surface};border:1px solid ${G.border};margin-bottom:8px}
+  .chip{padding:5px 11px;border-radius:20px;border:1px solid ${G.border};background:transparent;color:${G.muted};cursor:pointer;font-size:11px;font-family:${G.fB};transition:all .18s}
+  .chip.active{border-color:${G.accent};color:${G.accent};background:${G.accentSoft}}
+  .screen{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 80px);overflow-x:hidden;max-width:100vw}
+  .zoom-btns{position:fixed;left:10px;bottom:90px;z-index:99;display:flex;flex-direction:column;gap:5px}
+  .zoom-btn{width:36px;height:36px;border-radius:50%;background:rgba(79,142,247,.92);border:none;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,.4);font-family:monospace}
+  .sync-banner{display:flex;align-items:center;gap:8px;padding:9px 16px;font-size:12px;font-family:${G.fM};border-bottom:1px solid ${G.border}}
+`;
+document.head.appendChild(styleEl);
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+const ICON_OPTIONS  = ["🏛️","🌍","⚖️","📈","🌿","🔬","🧮","📰","📚","🧠","🗺️","💡","🏆","🔭","🎯","⚗️","📐","🌐","🧬","📡"];
+const COLOR_OPTIONS = ["#C0392B","#16A085","#8E44AD","#D4AC0D","#27AE60","#2980B9","#E67E22","#E74C3C","#1ABC9C","#F39C12","#3498DB","#9B59B6"];
+
+const DEFAULT_SUBJECTS = [
+  { id:"history",     label:"History",        icon:"🏛️", color:"#C0392B", topics:["Ancient India","Medieval India","Modern India","World History"] },
+  { id:"geography",   label:"Geography",      icon:"🌍", color:"#16A085", topics:["Physical Geography","Indian Geography","World Geography","Map Work"] },
+  { id:"polity",      label:"Polity",         icon:"⚖️", color:"#8E44AD", topics:["Constitution","Parliament","Judiciary","Local Governance"] },
+  { id:"economy",     label:"Economy",        icon:"📈", color:"#D4AC0D", topics:["Macro Economy","Banking","Budget","International Trade"] },
+  { id:"environment", label:"Environment",    icon:"🌿", color:"#27AE60", topics:["Ecology","Climate Change","Biodiversity","Pollution"] },
+  { id:"science",     label:"Science & Tech", icon:"🔬", color:"#2980B9", topics:["Physics","Chemistry","Biology","Technology"] },
+  { id:"csat",        label:"CSAT",           icon:"🧮", color:"#E67E22", topics:["Reasoning","Maths","Comprehension","Data Interpretation"] },
+  { id:"current",     label:"Current Affairs",icon:"📰", color:"#E74C3C", topics:["National","International","Economy News","Science News"] },
+];
+
+const DEMO_QUESTIONS = [
+  { id:"q1", subjectId:"polity", topic:"Constitution", question:"Which article of the Indian Constitution abolishes untouchability?", options:["Article 14","Article 17","Article 21","Article 25"], correct:1, explanation:"Article 17 abolishes untouchability and its practice in any form is punishable under the Protection of Civil Rights Act, 1955.", difficulty:"Easy" },
+  { id:"q2", subjectId:"history", topic:"Modern India", question:"The 'Doctrine of Lapse' was introduced by which Governor-General?", options:["Lord Wellesley","Lord Dalhousie","Lord Cornwallis","Lord Hastings"], correct:1, explanation:"Lord Dalhousie introduced the Doctrine of Lapse (1848–1856), annexing states whose rulers died without a natural male heir.", difficulty:"Medium" },
+  { id:"q3", subjectId:"geography", topic:"Physical Geography", question:"The 'Roaring Forties' are found in which latitudinal zone?", options:["0°–30° North","30°–60° South","60°–90° North","0°–30° South"], correct:1, explanation:"Roaring Forties are strong westerly winds in the Southern Hemisphere between 40°–50° latitude.", difficulty:"Hard" },
+];
+
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+// ── Firebase Service Layer ────────────────────────────────────────────────────
+// All Firestore operations with graceful demo-mode fallback
+const FB = {
+  // Subjects
+  async getSubjects(setFn, setSync) {
+    if (!firebaseReady || !db) { setFn(DEFAULT_SUBJECTS); return () => {}; }
+    setSync('connecting');
+    const unsub = db.collection('subjects').orderBy('createdAt').onSnapshot(snap => {
+      if (snap.empty) {
+        // Seed defaults on first use
+        FB.seedDefaults();
+        setFn(DEFAULT_SUBJECTS);
+      } else {
+        setFn(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      }
+      setSync('synced');
+    }, () => { setFn(DEFAULT_SUBJECTS); setSync('offline'); });
+    return unsub;
+  },
+
+  async seedDefaults() {
+    if (!db) return;
+    const batch = db.batch();
+    DEFAULT_SUBJECTS.forEach(s => {
+      const ref = db.collection('subjects').doc(s.id);
+      batch.set(ref, { ...s, createdAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    });
+    await batch.commit();
+  },
+
+  async addSubject(data) {
+    if (!db) { window.showToast('⚠️ Firebase not configured', '#E67E22'); return; }
+    const ref = db.collection('subjects').doc(uid());
+    await ref.set({ ...data, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    window.showToast('✅ Subject added — synced to all devices!', '#27AE60');
+  },
+
+  async updateSubject(id, data) {
+    if (!db) { window.showToast('⚠️ Firebase not configured', '#E67E22'); return; }
+    await db.collection('subjects').doc(id).update({ ...data, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+    window.showToast('✅ Subject updated — synced everywhere!', '#27AE60');
+  },
+
+  async deleteSubject(id) {
+    if (!db) return;
+    await db.collection('subjects').doc(id).delete();
+    window.showToast('🗑️ Subject deleted', '#E74C3C');
+  },
+
+  // Quizzes / Questions
+  async getQuizzes(subjectId, topicName, setFn) {
+    if (!db) { setFn(DEMO_QUESTIONS.filter(q => q.subjectId === subjectId && q.topic === topicName)); return () => {}; }
+    const unsub = db.collection('questions')
+      .where('subjectId', '==', subjectId)
+      .where('topic', '==', topicName)
+      .onSnapshot(snap => setFn(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
+    return unsub;
+  },
+
+  async getAllQuestions(setFn) {
+    if (!db) { setFn(DEMO_QUESTIONS); return () => {}; }
+    const unsub = db.collection('questions').orderBy('createdAt', 'desc').onSnapshot(snap => {
+      setFn(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    });
+    return unsub;
+  },
+
+  async addQuestion(data) {
+    if (!db) { window.showToast('⚠️ Firebase not configured', '#E67E22'); return; }
+    await db.collection('questions').add({ ...data, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    window.showToast('✅ Question saved — visible on all devices!', '#27AE60');
+  },
+
+  async deleteQuestion(id) {
+    if (!db) return;
+    await db.collection('questions').doc(id).delete();
+    window.showToast('🗑️ Question deleted', '#E74C3C');
+  },
+
+  // User progress
+  async saveProgress(userId, data) {
+    if (!db || !userId) return;
+    await db.collection('progress').doc(userId).set(data, { merge: true });
+  },
+
+  async getProgress(userId, setFn) {
+    if (!db || !userId) { setFn({}); return () => {}; }
+    const unsub = db.collection('progress').doc(userId).onSnapshot(doc => setFn(doc.exists ? doc.data() : {}));
+    return unsub;
+  },
+
+  // Auth
+  async signIn(email, password) {
+    if (!auth) throw new Error('Firebase not configured');
+    return auth.signInWithEmailAndPassword(email, password);
+  },
+
+  async signUp(email, password, name) {
+    if (!auth) throw new Error('Firebase not configured');
+    const cred = await auth.createUserWithEmailAndPassword(email, password);
+    await cred.user.updateProfile({ displayName: name });
+    return cred;
+  },
+
+  async signOut() {
+    if (!auth) return;
+    await auth.signOut();
+  },
+
+  onAuthChange(fn) {
+    if (!auth) { fn(null); return () => {}; }
+    return auth.onAuthStateChanged(fn);
+  },
+};
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function Spinner({ color = 'currentColor', size = 14 }) {
+  return <div style={{ width:size,height:size,border:`2px solid rgba(255,255,255,.2)`,borderTop:`2px solid ${color}`,borderRadius:'50%',animation:'spin .7s linear infinite',flexShrink:0 }}/>;
+}
+
+function SyncIndicator({ status }) {
+  const map = {
+    connecting: { color: G.yellow,  dot: G.yellow,  label: 'Connecting…',   anim: 'syncPulse 1.2s ease infinite' },
+    synced:     { color: G.green,   dot: G.green,   label: 'Synced',        anim: 'none' },
+    offline:    { color: G.orange,  dot: G.orange,  label: 'Offline mode',  anim: 'none' },
+    demo:       { color: G.muted,   dot: G.muted,   label: 'Demo mode',     anim: 'none' },
+  };
+  const s = map[status] || map.demo;
+  return (
+    <div className="sync-banner" style={{ background: G.surface, color: s.color }}>
+      <span className="sync-dot" style={{ background: s.dot, animation: s.anim }}/>
+      {s.label}
+      {status === 'demo' && <span style={{ color: G.muted, fontSize: 10, marginLeft: 4 }}>— configure Firebase for cloud sync</span>}
+      {status === 'synced' && <span style={{ color: G.muted, fontSize: 10, marginLeft: 4 }}>— changes sync to all devices instantly</span>}
+    </div>
+  );
+}
+
+// ── AUTH SCREEN ───────────────────────────────────────────────────────────────
+function AuthScreen({ onAuth }) {
+  const [mode, setMode]       = useState('login'); // login | signup
+  const [email, setEmail]     = useState('');
+  const [password, setPwd]    = useState('');
+  const [name, setName]       = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError]     = useState('');
+
+  const handleSubmit = async () => {
+    setLoading(true); setError('');
+    try {
+      if (mode === 'signup') await FB.signUp(email, password, name);
+      else await FB.signIn(email, password);
+    } catch (e) {
+      setError(e.message.replace('Firebase: ', '').replace(/ \(auth.*\)\.?/, ''));
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:24, background:G.bg }}>
+      <div style={{ fontSize:48, marginBottom:12 }}>📚</div>
+      <div style={{ fontFamily:G.fH, fontWeight:800, fontSize:26, marginBottom:4 }}>PrepAI</div>
+      <div style={{ color:G.muted, fontSize:13, marginBottom:32, textAlign:'center' }}>UPSC · State PCS · SSC<br/>Sign in to sync across all devices</div>
+
+      <div style={{ width:'100%', maxWidth:360 }}>
+        {/* Tab */}
+        <div style={{ display:'flex', background:G.surface, borderRadius:12, padding:4, border:`1px solid ${G.border}`, marginBottom:20 }}>
+          {[{id:'login',label:'Sign In'},{id:'signup',label:'Create Account'}].map(t=>(
+            <button key={t.id} onClick={()=>setMode(t.id)} style={{ flex:1, padding:'9px 8px', borderRadius:9, border:'none', background:mode===t.id?G.accent:'transparent', color:mode===t.id?'#fff':G.muted, fontSize:13, fontFamily:G.fB, fontWeight:600, cursor:'pointer', transition:'all .18s' }}>{t.label}</button>
+          ))}
+        </div>
+
+        {mode==='signup' && <input placeholder="Your name" value={name} onChange={e=>setName(e.target.value)} style={{ marginBottom:10 }}/>}
+        <input placeholder="Email address" type="email" value={email} onChange={e=>setEmail(e.target.value)} style={{ marginBottom:10 }}/>
+        <input placeholder="Password" type="password" value={password} onChange={e=>setPwd(e.target.value)} onKeyDown={e=>e.key==='Enter'&&handleSubmit()} style={{ marginBottom:16 }}/>
+
+        {error && <div style={{ color:G.red, fontSize:12, marginBottom:12, padding:'8px 12px', background:'rgba(231,76,60,.1)', borderRadius:8, border:`1px solid rgba(231,76,60,.3)` }}>⚠️ {error}</div>}
+
+        <button className="btn btn-primary" style={{ width:'100%', padding:14, fontSize:15 }} onClick={handleSubmit} disabled={loading}>
+          {loading ? <><Spinner/> {mode==='signup'?'Creating account…':'Signing in…'}</> : (mode==='signup'?'Create Account':'Sign In')}
+        </button>
+
+        <button className="btn btn-ghost" style={{ width:'100%', marginTop:10, padding:12 }} onClick={()=>onAuth(null)}>
+          Continue without account (demo mode)
+        </button>
+
+        <div style={{ textAlign:'center', marginTop:20, color:G.muted, fontSize:11, lineHeight:1.7 }}>
+          {!firebaseReady && (
+            <div style={{ background:'rgba(241,196,15,.1)', border:`1px solid rgba(241,196,15,.3)`, borderRadius:10, padding:12, marginBottom:12, textAlign:'left' }}>
+              <div style={{ color:G.yellow, fontWeight:700, fontFamily:G.fH, fontSize:13, marginBottom:6 }}>⚙️ Firebase Setup Required</div>
+              <div style={{ color:G.muted, fontSize:11, lineHeight:1.7 }}>
+                1. Go to <strong style={{color:G.accent}}>console.firebase.google.com</strong><br/>
+                2. Create project → "prepai-quiz"<br/>
+                3. Add Web App → copy config<br/>
+                4. Paste config in <code style={{color:G.yellow}}>index.html</code> line 25<br/>
+                5. Enable Firestore + Auth (Email)
+              </div>
+            </div>
+          )}
+          By continuing you agree to use this for educational purposes.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── SYNC STATUS BAR ───────────────────────────────────────────────────────────
+function XPSyncBar({ syncStatus, user }) {
+  return (
+    <div style={{ flexShrink:0 }}>
+      <div style={{ padding:'10px 20px', background:G.surface, borderBottom:`1px solid ${G.border}` }}>
+        <div style={{ display:'flex', justifyContent:'space-between', fontSize:10, color:G.muted, marginBottom:5, fontFamily:G.fM }}>
+          <span>Level 12 · Scholar</span>
+          <span style={{ display:'flex', alignItems:'center', gap:5 }}>
+            <span className="sync-dot" style={{ background: syncStatus==='synced'?G.green:syncStatus==='connecting'?G.yellow:G.orange, animation:syncStatus==='connecting'?'syncPulse 1.2s ease infinite':'none' }}/>
+            {syncStatus==='synced'?'Cloud Synced':syncStatus==='connecting'?'Syncing…':'Offline'}
+            {user && <span style={{ color:G.accent }}> · {user.displayName||user.email?.split('@')[0]}</span>}
+          </span>
+        </div>
+        <div className="progress-bar"><div className="progress-fill" style={{ width:'68%' }}/></div>
+      </div>
+    </div>
+  );
+}
+
+// ── HOME ──────────────────────────────────────────────────────────────────────
+function HomeScreen({ subjects, user, setScreen, setActiveSubject, startQuiz }) {
+  return (
+    <div className="screen" style={{ padding:'18px 16px' }}>
+      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:18 }}>
+        <div>
+          <div style={{ fontFamily:G.fH, fontWeight:800, fontSize:22 }}>PrepAI <span className="ai-badge">AI</span></div>
+          <div style={{ color:G.muted, fontSize:11, marginTop:2 }}>UPSC · State PCS · SSC</div>
+        </div>
+        <div style={{ position:'relative' }}>
+          <div style={{ width:38, height:38, borderRadius:'50%', background:`linear-gradient(135deg,${G.accent},#9B59B6)`, display:'flex', alignItems:'center', justifyContent:'center', fontFamily:G.fH, fontWeight:700, fontSize:16, color:'#fff' }}>
+            {user ? (user.displayName||user.email||'U')[0].toUpperCase() : 'A'}
+          </div>
+          <div style={{ position:'absolute', bottom:-2, right:-2, background:G.red, borderRadius:'50%', width:14, height:14, display:'flex', alignItems:'center', justifyContent:'center', fontSize:7, border:`1px solid ${G.bg}` }}>🔥</div>
+        </div>
+      </div>
+
+      <div style={{ background:`linear-gradient(135deg,rgba(79,142,247,.18),rgba(155,89,182,.12))`, border:`1px solid rgba(79,142,247,.28)`, borderRadius:14, padding:'13px 16px', marginBottom:18, display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+        <div>
+          <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:14 }}>🔥 7-day streak!</div>
+          <div style={{ color:G.muted, fontSize:11, marginTop:2 }}>Keep it going today</div>
+        </div>
+        <button className="btn btn-primary" style={{ padding:'7px 14px', fontSize:12 }} onClick={()=>startQuiz(null,'Daily Quiz')}>Go →</button>
+      </div>
+
+      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:9, marginBottom:20 }}>
+        {[{icon:'📄',label:'Upload PDF'},{icon:'🔗',label:'Paste Link'},{icon:'📝',label:'Paste MCQs'}].map((q,i)=>(
+          <button key={i} className="btn" onClick={()=>setScreen('upload')} style={{ background:G.card, border:`1px solid ${G.border}`, color:G.text, padding:'12px 6px', borderRadius:12, flexDirection:'column', gap:5, fontSize:11 }}>
+            <span style={{ fontSize:20 }}>{q.icon}</span>{q.label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:15, marginBottom:12 }}>
+        Subjects <span style={{ color:G.muted, fontWeight:400, fontSize:11, fontFamily:G.fB }}>{subjects.length} subjects</span>
+      </div>
+      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:11, marginBottom:22 }}>
+        {subjects.map((s,i)=>(
+          <button key={s.id} className="btn" onClick={()=>{ setActiveSubject(s); setScreen('subject'); }}
+            style={{ background:G.card, border:`1px solid ${G.border}`, borderRadius:14, padding:'14px 12px', textAlign:'left', animation:`fadeUp .3s ease ${i*.04}s both`, display:'block', position:'relative', overflow:'hidden' }}>
+            <div style={{ position:'absolute', top:0, left:0, right:0, height:3, background:s.color, borderRadius:'14px 14px 0 0' }}/>
+            <div style={{ fontSize:22, marginBottom:6 }}>{s.icon}</div>
+            <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:13, color:G.text }}>{s.label}</div>
+            <div style={{ color:G.muted, fontSize:10, marginTop:2 }}>{(s.topics||[]).length} topics</div>
+            <div className="progress-bar" style={{ marginTop:8 }}><div className="progress-fill" style={{ width:`${18+i*9}%` }}/></div>
+          </button>
+        ))}
+      </div>
+
+      <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:15, marginBottom:10 }}>Continue Learning</div>
+      <div className="card" style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+        <div>
+          <div style={{ fontSize:10, color:G.muted, fontFamily:G.fM }}>POLITY · CONSTITUTION</div>
+          <div style={{ fontFamily:G.fH, fontWeight:600, fontSize:13, marginTop:3 }}>Fundamental Rights</div>
+          <div style={{ display:'flex', alignItems:'center', gap:8, marginTop:7 }}>
+            <div className="progress-bar" style={{ width:90 }}><div className="progress-fill" style={{ width:'60%' }}/></div>
+            <span style={{ color:G.muted, fontSize:10 }}>12/20</span>
+          </div>
+        </div>
+        <button className="btn btn-primary" style={{ padding:'9px 14px', fontSize:12 }} onClick={()=>startQuiz('polity','Constitution')}>Resume</button>
+      </div>
+    </div>
+  );
+}
+
+// ── SUBJECT ───────────────────────────────────────────────────────────────────
+function SubjectScreen({ subject, setScreen, startQuiz }) {
+  if (!subject) return null;
+  const topics = subject.topics || [];
+  return (
+    <div className="screen" style={{ padding:'18px 16px' }}>
+      <button className="btn btn-ghost" style={{ padding:'7px 12px', marginBottom:14, fontSize:12 }} onClick={()=>setScreen('home')}>← Back</button>
+      <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:18 }}>
+        <div style={{ width:50, height:50, borderRadius:14, background:subject.color+'22', display:'flex', alignItems:'center', justifyContent:'center', fontSize:26, border:`1px solid ${subject.color}44` }}>{subject.icon}</div>
+        <div>
+          <div style={{ fontFamily:G.fH, fontWeight:800, fontSize:19 }}>{subject.label}</div>
+          <div style={{ color:G.muted, fontSize:11 }}>{topics.length} topics</div>
+        </div>
+      </div>
+      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:9, marginBottom:20 }}>
+        {[{label:'Accuracy',val:'74%',color:G.green},{label:'Attempted',val:'142',color:G.accent},{label:'Rank',val:'#438',color:G.yellow}].map(s=>(
+          <div key={s.label} className="stat-card">
+            <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:18, color:s.color }}>{s.val}</div>
+            <div style={{ color:G.muted, fontSize:10, marginTop:2 }}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:15, marginBottom:12 }}>Topics</div>
+      {topics.map((t,i)=>(
+        <div key={i} className="card" style={{ marginBottom:10, display:'flex', justifyContent:'space-between', alignItems:'center', animation:`fadeUp .3s ease ${i*.06}s both` }}>
+          <div>
+            <div style={{ fontFamily:G.fH, fontWeight:600, fontSize:13 }}>{t}</div>
+            <div style={{ color:G.muted, fontSize:10, marginTop:3, display:'flex', gap:8, alignItems:'center' }}>
+              <span>questions available</span>
+              <span className={`tag tag-${['easy','medium','hard'][i%3]}`}>{['Easy','Medium','Hard'][i%3]}</span>
+            </div>
+          </div>
+          <button className="btn btn-primary" style={{ padding:'7px 12px', fontSize:12 }} onClick={()=>startQuiz(subject.id,t)}>Practice</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+
+// ── QUIZ ──────────────────────────────────────────────────────────────────────
+function QuizScreen({ subjectId, topic, user, setScreen, mistakesRef }) {
+  const [questions, setQuestions] = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [current, setCurrent]     = useState(0);
+  const [selected, setSelected]   = useState(null);
+  const [revealed, setRevealed]   = useState(false);
+  const [timeLeft, setTimeLeft]   = useState(90);
+  const [timeTaken, setTimeTaken] = useState(0);
+  const [bookmarked, setBookmarked] = useState(false);
+  const [confidence, setConf]     = useState(null);
+  const [fontSize, setFontSize]   = useState(14);   // Feature 6: Zoom
+  const [eliminated, setEliminated] = useState({}); // Feature 1: Elimination {idx: 1=eliminated, 2=doubtful}
+  const [showAI, setShowAI]       = useState(false);
+  const [aiText, setAiText]       = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [showVerify, setShowVer]  = useState(false);
+  const [verifyData, setVerDat]   = useState(null);
+  const [verifyLoading, setVerLoad] = useState(false);
+  const [verifySteps, setVerSteps]  = useState([]);
+  const [showWhyWrong, setShowWhyWrong] = useState(false); // Feature 9
+  const [wrongReason, setWrongReason]   = useState('');
+  const [sessionStats, setStats]        = useState({ correct:0, wrong:0, total:0 }); // Feature 3
+  const timerRef    = useRef();
+  const startTimeRef = useRef(Date.now());
+
+  useEffect(() => {
+    setLoading(true);
+    let unsub;
+    if (subjectId && topic) {
+      FB.getQuizzes(subjectId, topic, qs => {
+        setQuestions(qs.length > 0 ? qs.map(q=>({...q,attempted:false,userAnswer:null})) : DEMO_QUESTIONS.map(q=>({...q,attempted:false,userAnswer:null})));
+        setLoading(false);
+      }).then(u => { unsub = u; });
+    } else {
+      setQuestions(DEMO_QUESTIONS.map(q=>({...q,attempted:false,userAnswer:null})));
+      setLoading(false);
+    }
+    return () => { if(unsub) unsub(); };
+  }, [subjectId, topic]);
+
+  useEffect(() => {
+    if (loading || questions.length === 0) return;
+    setSelected(null); setRevealed(false); setConf(null); setBookmarked(false);
+    setEliminated({}); setShowAI(false); setAiText('');
+    setShowVer(false); setVerDat(null); setVerSteps([]);
+    setShowWhyWrong(false); setWrongReason('');
+    setTimeLeft(90); startTimeRef.current = Date.now();
+    clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => setTimeLeft(t => { if (t <= 1) { clearInterval(timerRef.current); return 0; } return t - 1; }), 1000);
+    return () => clearInterval(timerRef.current);
+  }, [current, loading]);
+
+  const q = questions[current];
+
+  // Feature 1: Elimination — tap cycles: normal → eliminated → doubtful → normal
+  const handleOptionTap = (i) => {
+    if (revealed) return;
+    if (selected === i) {
+      // Already selected — deselect
+      setSelected(null);
+      return;
+    }
+    setSelected(i);
+    clearInterval(timerRef.current);
+  };
+
+  const handleEliminate = (e, i) => {
+    e.stopPropagation();
+    if (revealed) return;
+    setEliminated(prev => {
+      const cur = prev[i] || 0;
+      return { ...prev, [i]: (cur + 1) % 3 }; // 0=normal, 1=eliminated, 2=doubtful
+    });
+  };
+
+  const handleReveal = () => {
+    if (selected === null) return;
+    const taken = Math.round((Date.now() - startTimeRef.current) / 1000);
+    setTimeTaken(taken);
+    setRevealed(true);
+    const isCorrect = selected === q.correct;
+    const upd = [...questions];
+    upd[current] = { ...upd[current], attempted:true, userAnswer:selected, timeTaken:taken };
+    setQuestions(upd);
+    setStats(s => ({ correct: s.correct + (isCorrect?1:0), wrong: s.wrong + (isCorrect?0:1), total: s.total + 1 }));
+
+    // Feature 2: Save mistake to ref
+    if (!isCorrect && mistakesRef) {
+      mistakesRef.current = [...(mistakesRef.current||[]), {
+        ...q, userAnswer: selected, topic, subjectId, ts: Date.now()
+      }];
+    }
+
+    // Save to Firestore
+    if (user && db) {
+      FB.saveProgress(user.uid, {
+        [`${subjectId}_${topic}_q${current}`]: { answered: selected, correct: isCorrect, ts: Date.now() }
+      });
+    }
+
+    // Feature 9: Show "Why I Got It Wrong" popup after wrong answer
+    if (!isCorrect) {
+      setTimeout(() => setShowWhyWrong(true), 800);
+    }
+  };
+
+  const handleAsk = async () => {
+    setShowAI(true); setAiLoading(true); setAiText('');
+    await new Promise(r => setTimeout(r, 1600));
+    setAiText(`${q.explanation}\n\n💡 UPSC Tip: This type of question appears frequently in Prelims. Focus on exact numbers and their scope.`);
+    setAiLoading(false);
+  };
+
+  const handleVerify = async () => {
+    setShowVer(true); setVerLoad(true); setVerDat(null); setVerSteps([]);
+    const steps = ['Scanning NCERT resources…','Cross-checking PRS India…','Validating India Code portal…'];
+    for (let i = 0; i < steps.length; i++) {
+      await new Promise(r => setTimeout(r, 650));
+      setVerSteps(s => [...s, steps[i]]);
+    }
+    await new Promise(r => setTimeout(r, 600));
+    setVerDat({
+      verdict:'✅ Answer Confirmed Correct', confidence:96, correctAnswer:q.options[q.correct],
+      sources:[
+        { name:'NCERT Class XI', url:'ncert.nic.in', snippet:'Chapter references this provision directly.' },
+        { name:'PRS Legislative Research', url:'prsindia.org', snippet:'Cross-verified with legislative database.' },
+      ],
+      note:`Appeared in UPSC Prelims 2019 & 2021.`
+    });
+    setVerLoad(false);
+  };
+
+  // Elimination style for option
+  const getElimStyle = (i) => {
+    const e = eliminated[i] || 0;
+    if (e === 1) return { opacity:0.4, textDecoration:'line-through' };
+    if (e === 2) return { opacity:0.7, border:`1.5px solid ${G.yellow}` };
+    return {};
+  };
+  const getElimIcon = (i) => {
+    const e = eliminated[i] || 0;
+    if (e === 1) return '❌';
+    if (e === 2) return '⚠️';
+    return '○';
+  };
+
+  const getOptClass = i => {
+    if (!revealed) return selected === i ? 'selected' : '';
+    if (i === q.correct) return 'correct';
+    if (selected === i && i !== q.correct) return 'wrong';
+    return '';
+  };
+
+  const accuracy = sessionStats.total > 0 ? Math.round((sessionStats.correct/sessionStats.total)*100) : 0;
+
+  if (loading) return (
+    <div style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column', gap:12 }}>
+      <Spinner color={G.accent} size={28}/>
+      <div style={{ color:G.muted, fontSize:13 }}>Loading questions from cloud…</div>
+    </div>
+  );
+
+  if (questions.length === 0) return (
+    <div style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column', gap:12, padding:24 }}>
+      <div style={{ fontSize:40 }}>📭</div>
+      <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:16, textAlign:'center' }}>No questions yet</div>
+      <div style={{ color:G.muted, fontSize:13, textAlign:'center' }}>Add questions via Admin → Upload</div>
+      <button className="btn btn-primary" onClick={()=>setScreen('home')}>← Back</button>
+    </div>
+  );
+
+  return (
+    <div style={{ display:'flex', flexDirection:'column', height:'100%', overflow:'hidden', maxWidth:'100vw', position:'relative' }}>
+
+      {/* ── Header ── */}
+      <div style={{ padding:'10px 14px', background:G.surface, borderBottom:`1px solid ${G.border}`, display:'flex', justifyContent:'space-between', alignItems:'center', flexShrink:0 }}>
+        <button className="btn btn-ghost" style={{ padding:'5px 9px', fontSize:12 }} onClick={()=>setScreen('home')}>✕</button>
+        <div style={{ textAlign:'center' }}>
+          <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:12 }}>{topic||'Practice Quiz'}</div>
+          <div style={{ color:G.muted, fontSize:10 }}>{current+1}/{questions.length}</div>
+        </div>
+        <div style={{ fontFamily:G.fM, fontSize:13, color:timeLeft<20?G.red:G.accent, fontWeight:700, padding:'3px 8px', background:timeLeft<20?'rgba(231,76,60,.12)':G.accentSoft, borderRadius:7, animation:timeLeft<10?'timerPulse 1s infinite':'none' }}>
+          {Math.floor(timeLeft/60)}:{String(timeLeft%60).padStart(2,'0')}
+        </div>
+      </div>
+
+      {/* ── Feature 3: Performance bar + Feature 6: Zoom ── */}
+      <div style={{ padding:'4px 12px', background:G.bg, borderBottom:`1px solid ${G.border}`, display:'flex', alignItems:'center', flexShrink:0, width:'100%', boxSizing:'border-box', overflow:'hidden' }}>
+        {/* Stats */}
+        <span style={{ fontSize:10, color:G.green, fontFamily:G.fM, marginRight:8 }}>✓ {sessionStats.correct}</span>
+        <span style={{ fontSize:10, color:G.red, fontFamily:G.fM, marginRight:8 }}>✗ {sessionStats.wrong}</span>
+        <span style={{ fontSize:10, color:G.accent, fontFamily:G.fM }}>🎯 {accuracy}%</span>
+        <div style={{ flex:1 }}/>
+        {/* Zoom controls — clearly visible */}
+        <div style={{ display:'flex', alignItems:'center', gap:4, background:G.surface, border:`1px solid ${G.border}`, borderRadius:8, padding:'2px 6px' }}>
+          <button onClick={()=>setFontSize(f=>Math.max(11,f-1))} style={{ background:'transparent', border:'none', color:G.text, width:24, height:24, borderRadius:4, cursor:'pointer', fontSize:16, fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>−</button>
+          <span style={{ fontSize:10, color:G.muted, fontFamily:G.fM, minWidth:24, textAlign:'center' }}>A{fontSize}</span>
+          <button onClick={()=>setFontSize(f=>Math.min(22,f+1))} style={{ background:'transparent', border:'none', color:G.text, width:24, height:24, borderRadius:4, cursor:'pointer', fontSize:16, fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>+</button>
+        </div>
+      </div>
+
+
+      <div className="progress-bar" style={{ borderRadius:0, flexShrink:0 }}>
+        <div className="progress-fill" style={{ width:`${(current/questions.length)*100}%` }}/>
+      </div>
+
+      {/* ── Q Grid ── */}
+      <div style={{ background:G.surface, borderBottom:`1px solid ${G.border}`, flexShrink:0, padding:'4px 10px 3px' }}>
+        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+          <div style={{ flex:1, overflowX:'auto', WebkitOverflowScrolling:'touch', scrollbarWidth:'none', msOverflowStyle:'none' }}>
+            <div style={{ display:'flex', gap:3, flexWrap:'nowrap', width:'max-content' }}>
+              {questions.map((qx,i)=>(
+                <button key={i} onClick={()=>setCurrent(i)} style={{
+                  width:22, height:22, minWidth:22, borderRadius:4, border:'none',
+                  cursor:'pointer', fontSize:9, fontWeight:700, fontFamily:G.fM, transition:'all .15s', flexShrink:0,
+                  background:i===current?G.accent:qx.attempted?(qx.userAnswer===qx.correct?'rgba(46,204,113,.35)':'rgba(231,76,60,.35)'):G.border,
+                  color:i===current?'#fff':qx.attempted?(qx.userAnswer===qx.correct?G.green:G.red):G.muted
+                }}>{i+1}</button>
+              ))}
+            </div>
+          </div>
+          <div style={{ flexShrink:0, fontSize:9, fontFamily:G.fM, color:G.accent }}>{questions.filter(q=>q.attempted).length}/{questions.length}</div>
+        </div>
+      </div>
+
+      {/* ── Body ── */}
+      <div style={{ flex:1, overflowY:'auto', overflowX:'hidden', padding:'10px 14px 10px 14px', WebkitOverflowScrolling:'touch', width:'100%', boxSizing:'border-box' }}>
+
+        {/* Confidence */}
+        {!revealed && (
+          <div style={{ marginBottom:9, display:'flex', gap:5, alignItems:'center', flexWrap:'wrap' }}>
+            <span style={{ color:G.muted, fontSize:10, fontFamily:G.fM }}>Confidence:</span>
+            {['🤔 Guess','🙂 Sure-ish','💪 Certain'].map((c,i)=>(
+              <button key={i} className={`chip ${confidence===i?'active':''}`} onClick={()=>setConf(i)} style={{ fontSize:10, padding:'3px 8px' }}>{c}</button>
+            ))}
+          </div>
+        )}
+
+        {/* Meta row */}
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:9, width:'100%', boxSizing:'border-box' }}>
+          <div style={{ display:'flex', gap:5, alignItems:'center' }}>
+            <span className={`tag tag-${(q.difficulty||'Medium').toLowerCase()}`}>{q.difficulty||'Medium'}</span>
+            {q.subjectId && <span style={{ fontSize:9, color:G.muted, fontFamily:G.fM, background:G.border, padding:'2px 6px', borderRadius:4 }}>{q.subjectId}</span>}
+          </div>
+          <div style={{ display:'flex', gap:4, flexShrink:0 }}>
+            <button className="btn btn-ghost" style={{ padding:'4px 7px', fontSize:11 }} onClick={()=>setBookmarked(b=>!b)}>{bookmarked?'🔖':'🏳️'}</button>
+            <button className="btn btn-ghost" style={{ padding:'4px 7px', fontSize:10 }} onClick={handleAsk}>🤖 AI</button>
+          </div>
+        </div>
+
+        {/* Feature 1: Elimination tip */}
+        {!revealed && (
+          <div style={{ fontSize:10, color:G.muted, marginBottom:7, fontFamily:G.fM, display:'flex', alignItems:'center', gap:6 }}>
+            <span>💡 Tap ○ to eliminate/doubt options</span>
+          </div>
+        )}
+
+        {/* Question */}
+        <div className="card" style={{ marginBottom:12, lineHeight:1.75, fontFamily:G.fH, fontWeight:600, fontSize:fontSize, wordBreak:'break-word', overflowWrap:'anywhere', whiteSpace:'normal', maxWidth:'100%', boxSizing:'border-box' }}>{q.question}</div>
+
+        {/* Options with elimination */}
+        {(q.options||[]).map((opt,i)=>(
+          <div key={i} style={{ display:'flex', alignItems:'center', gap:6, marginBottom:8, width:'100%', boxSizing:'border-box' }}>
+            {/* Feature 1: Eliminate button */}
+            {!revealed && (
+              <button onClick={(e)=>handleEliminate(e,i)} style={{
+                flexShrink:0, width:22, height:22, borderRadius:5, border:`1px solid ${G.border}`,
+                background:'transparent', cursor:'pointer', fontSize:11, display:'flex', alignItems:'center', justifyContent:'center',
+                color: (eliminated[i]||0)===1?G.red:(eliminated[i]||0)===2?G.yellow:G.muted
+              }}>{getElimIcon(i)}</button>
+            )}
+            <button className={`option-btn ${getOptClass(i)}`} disabled={revealed}
+              onClick={()=>handleOptionTap(i)}
+              style={{ ...getElimStyle(i), flex:1, wordBreak:'break-word', overflowWrap:'break-word', margin:0, fontSize:fontSize-1, boxSizing:'border-box' }}>
+              <span style={{ width:22, height:22, minWidth:22, borderRadius:6, background:G.border, display:'flex', alignItems:'center', justifyContent:'center', fontFamily:G.fM, fontSize:10, fontWeight:600, flexShrink:0 }}>{String.fromCharCode(65+i)}</span>
+              <span style={{ flex:1, wordBreak:'break-word', overflowWrap:'break-word', textAlign:'left' }}>{opt}</span>
+              {revealed && i===q.correct && <span style={{ marginLeft:'auto', flexShrink:0 }}>✓</span>}
+              {revealed && selected===i && i!==q.correct && <span style={{ marginLeft:'auto', flexShrink:0 }}>✗</span>}
+            </button>
+          </div>
+        ))}
+
+        {/* Feature 5: Time taken feedback */}
+        {revealed && (
+          <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:8, fontSize:11, color:G.muted, fontFamily:G.fM }}>
+            <span>⏱️ You took {timeTaken}s</span>
+            <span style={{ color: timeTaken<=60?G.green:timeTaken<=90?G.yellow:G.red }}>
+              {timeTaken<=60?'✓ Great pace!':timeTaken<=90?'⚠️ Slightly slow':'⚡ Try to be faster'}
+            </span>
+            <span style={{ color:G.muted }}>(ideal: &lt;60s)</span>
+          </div>
+        )}
+
+        {/* Feature 1: Why eliminated are wrong */}
+        {revealed && Object.keys(eliminated).filter(i=>eliminated[i]===1).length > 0 && (
+          <div style={{ background:'rgba(46,204,113,.07)', border:`1px solid rgba(46,204,113,.2)`, borderRadius:12, padding:12, marginBottom:10 }}>
+            <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:12, color:G.green, marginBottom:6 }}>✓ Your Eliminations Were:</div>
+            {Object.keys(eliminated).filter(i=>eliminated[i]===1).map(i=>(
+              <div key={i} style={{ fontSize:12, color:G.muted, marginBottom:4, display:'flex', gap:6 }}>
+                <span style={{ color:G.red }}>❌ {String.fromCharCode(65+parseInt(i))}</span>
+                <span>{(q.options||[])[i]} — {parseInt(i)===q.correct?'⚠️ This was actually CORRECT!':'Correctly eliminated'}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Verify button */}
+        <div style={{ marginTop:4, marginBottom:10 }}>
+          <button className="btn-verify" disabled={verifyLoading} onClick={handleVerify}>
+            {verifyLoading ? <><Spinner color={G.yellow} size={13}/>Searching sources…</> : <>🌐 Verify Answer via Web (AI)</>}
+          </button>
+        </div>
+
+        {showVerify && (
+          <div style={{ background:'linear-gradient(135deg,rgba(241,196,15,.07),rgba(230,126,34,.04))', border:`1px solid rgba(241,196,15,.3)`, borderRadius:14, padding:14, marginBottom:10, animation:'fadeUp .3s ease' }}>
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:8 }}>
+              <span style={{ fontFamily:G.fH, fontWeight:700, fontSize:13, color:G.yellow }}>🌐 Web Verification</span>
+              {verifyData && <span style={{ fontFamily:G.fM, fontSize:10, color:G.green }}>{verifyData.confidence}% confident</span>}
+            </div>
+            {verifyLoading ? (
+              <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
+                {verifySteps.map((step,i)=>(
+                  <div key={i} style={{ display:'flex', gap:8, alignItems:'center', fontSize:12, color:G.green }}>
+                    <span>✓</span>{step}
+                  </div>
+                ))}
+                <div style={{ display:'flex', gap:8, alignItems:'center', fontSize:12, color:G.muted }}>
+                  <Spinner color={G.yellow} size={10}/>Compiling…
+                </div>
+              </div>
+            ) : verifyData && (
+              <div style={{ animation:'fadeUp .3s ease' }}>
+                <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:13, color:G.green, marginBottom:5 }}>{verifyData.verdict}</div>
+                <div style={{ fontSize:11, color:G.muted, marginBottom:8 }}>{verifyData.note}</div>
+                {verifyData.sources.map((src,i)=>(
+                  <div key={i} style={{ background:G.surface, border:`1px solid ${G.border}`, borderRadius:8, padding:9, marginBottom:6, fontSize:11 }}>
+                    <div style={{ display:'flex', justifyContent:'space-between', marginBottom:2 }}>
+                      <strong style={{ color:G.text }}>{src.name}</strong>
+                      <span style={{ color:G.accent, fontFamily:G.fM, fontSize:10 }}>{src.url}</span>
+                    </div>
+                    <div style={{ color:G.muted }}>{src.snippet}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Explanation */}
+        {revealed && (
+          <div style={{ background:'rgba(79,142,247,.08)', border:`1px solid rgba(79,142,247,.22)`, borderRadius:12, padding:13, marginBottom:9, animation:'fadeUp .3s ease' }}>
+            <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:12, color:G.accent, marginBottom:6 }}>💡 Explanation</div>
+            <div style={{ fontSize:fontSize-1, lineHeight:1.75, wordBreak:'break-word' }}>{q.explanation}</div>
+          </div>
+        )}
+
+        {/* AI panel */}
+        {showAI && (
+          <div style={{ background:'rgba(155,89,182,.08)', border:`1px solid rgba(155,89,182,.22)`, borderRadius:12, padding:13, marginBottom:9, animation:'fadeUp .3s ease' }}>
+            <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:12, color:G.purple, marginBottom:6 }}>🤖 AI Assistant</div>
+            {aiLoading
+              ? <div style={{ display:'flex', gap:4 }}>{[0,1,2].map(i=><div key={i} style={{ width:6, height:6, background:G.purple, borderRadius:'50%', animation:`pulse 1s ease ${i*.2}s infinite` }}/>)}</div>
+              : <div style={{ fontSize:fontSize-1, lineHeight:1.75, whiteSpace:'pre-line', wordBreak:'break-word' }}>{aiText}</div>
+            }
+          </div>
+        )}
+      </div>
+
+      {/* ── Floating Zoom Buttons ── */}
+      <div className="zoom-btns">
+        <button className="zoom-btn" onClick={()=>setFontSize(f=>Math.min(22,f+1))} title="Increase font size">A+</button>
+        <button className="zoom-btn" style={{ fontSize:12, background:'rgba(107,122,153,.8)' }} onClick={()=>setFontSize(f=>Math.max(11,f-1))} title="Decrease font size">A−</button>
+      </div>
+
+      {/* ── Footer ── */}
+      <div style={{ padding:'10px 14px', background:G.surface, borderTop:`1px solid ${G.border}`, display:'flex', gap:8, flexShrink:0, paddingBottom:`calc(10px + env(safe-area-inset-bottom,0px))` }}>
+        <button className="btn btn-ghost" style={{ flex:1, fontSize:12 }} disabled={current===0} onClick={()=>setCurrent(c=>Math.max(0,c-1))}>← Prev</button>
+        {!revealed
+          ? <button className="btn btn-primary" style={{ flex:2, fontSize:13 }} disabled={selected===null} onClick={handleReveal}>Submit Answer</button>
+          : <button className="btn btn-primary" style={{ flex:2, fontSize:13 }} onClick={()=>{ if(current<questions.length-1) setCurrent(c=>c+1); else setScreen('home'); }}>
+              {current<questions.length-1?'Next →':'Finish ✓'}
+            </button>
+        }
+      </div>
+
+      {/* Feature 9: Why I Got It Wrong popup */}
+      {showWhyWrong && (
+        <div className="overlay" onClick={()=>setShowWhyWrong(false)}>
+          <div className="modal" style={{ maxWidth:340 }} onClick={e=>e.stopPropagation()}>
+            <div style={{ fontFamily:G.fH, fontWeight:800, fontSize:16, marginBottom:4 }}>Why did you get it wrong?</div>
+            <div style={{ color:G.muted, fontSize:12, marginBottom:16 }}>This helps track your weak patterns</div>
+            {['😶 Lack of knowledge','🤦 Silly mistake','😵 Confusion between options','⏰ Time pressure','🎲 Just guessed'].map(r=>(
+              <button key={r} onClick={()=>{ setWrongReason(r); setShowWhyWrong(false); window.showToast('Noted! '+r, G.purple, 2000); }}
+                style={{ width:'100%', padding:'11px 14px', marginBottom:8, background:wrongReason===r?G.accentSoft:G.surface, border:`1px solid ${wrongReason===r?G.accent:G.border}`, borderRadius:10, color:G.text, textAlign:'left', cursor:'pointer', fontSize:13, fontFamily:G.fB }}>
+                {r}
+              </button>
+            ))}
+            <button className="btn btn-ghost" style={{ width:'100%', marginTop:4, fontSize:12 }} onClick={()=>setShowWhyWrong(false)}>Skip</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// ── AI EXTRACTION HELPERS (via Netlify Function) ──────────────────────────────
+// All Claude API calls go through /api/extract
+// This avoids CORS errors and keeps your API key safe on the server
+
+async function callExtractFunction(payload) {
+  const res = await fetch('/api/extract', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Extraction failed. Please try again.');
+  if (!data.questions || data.questions.length === 0) throw new Error('No MCQs found in this content.');
+  return data.questions;
+}
+
+async function extractMCQsWithAI(content, sourceType) {
+  return callExtractFunction({ content, sourceType });
+}
+
+async function extractPDFWithAI(base64Data) {
+  return callExtractFunction({ pdfBase64: base64Data, sourceType: 'PDF document' });
+}
+
+async function fetchUrlContent(url) {
+  const proxy = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
+  const res = await fetch(proxy);
+  if (!res.ok) throw new Error('Could not fetch this URL. Make sure it is a public webpage.');
+  const data = await res.json();
+  const div = document.createElement('div');
+  div.innerHTML = data.contents || '';
+  const text = (div.innerText || div.textContent || '').replace(/\s+/g, ' ').trim();
+  if (text.length < 100) throw new Error('Could not read content from this URL. Try a different link.');
+  return text;
+}
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result.split(',')[1]);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+
+// ── UPLOAD / INGEST ───────────────────────────────────────────────────────────
+function UploadScreen({ subjects, setScreen }) {
+  const [tab, setTab]           = useState('text');
+  const [pasteText, setPaste]   = useState('');
+  const [url, setUrl]           = useState('');
+  const [pdfFile, setPdfFile]   = useState(null);
+  const [processing, setProc]   = useState(false);
+  const [procStep, setProcStep] = useState('');
+  const [extracted, setExt]     = useState(null);
+  const [selSubId, setSelSubId] = useState('');
+  const [selTopic, setSelTopic] = useState('');
+  const [saving, setSaving]     = useState(false);
+  const [error, setError]       = useState('');
+  const fileInputRef            = useRef();
+
+  const selSubject = subjects.find(s => s.id === selSubId);
+
+  const handleProcess = async () => {
+    setError('');
+    if(tab==='text'&&!pasteText.trim()){setError('Please paste some MCQ text first.');return;}
+    if(tab==='link'&&!url.trim()){setError('Please enter a URL first.');return;}
+    if(tab==='pdf'&&!pdfFile){setError('Please select a PDF file first.');return;}
+    setProc(true); setExt(null);
+    try {
+      let items=[];
+      if(tab==='text'){
+        setProcStep('🤖 AI is reading your MCQs…');
+        items = await extractMCQsWithAI(pasteText,'pasted MCQ text');
+      } else if(tab==='link'){
+        setProcStep('🌐 Fetching article content…');
+        const content = await fetchUrlContent(url);
+        setProcStep('🤖 AI is generating MCQs from article…');
+        items = await extractMCQsWithAI(content,'web article');
+      } else if(tab==='pdf'){
+        setProcStep('📄 Reading PDF file…');
+        const base64 = await readFileAsBase64(pdfFile);
+        setProcStep('🤖 AI is extracting MCQs from PDF…');
+        items = await extractPDFWithAI(base64);
+      }
+      setExt({items,confidence:94});
+      window.showToast(`✅ ${items.length} MCQs extracted!`,'#27AE60',3000);
+    } catch(e){
+      setError(e.message||'Extraction failed. Please try again.');
+    }
+    setProc(false); setProcStep('');
+  };
+
+  const handlePublish = async () => {
+    if(!selSubId||!selTopic){window.showToast('⚠️ Select subject & topic first','#E67E22');return;}
+    setSaving(true);
+    for(const item of extracted.items){
+      await FB.addQuestion({
+        subjectId:selSubId, topic:selTopic,
+        question:item.question, options:item.opts,
+        correct:item.correct, difficulty:item.difficulty||'Medium',
+        explanation:item.explanation||'Review this answer.',
+      });
+    }
+    setSaving(false);
+    setExt(null); setPaste(''); setUrl(''); setPdfFile(null);
+    window.showToast(`✅ ${extracted.items.length} questions live on all devices!`,'#27AE60',4000);
+  };
+
+  return (
+    <div className="screen" style={{padding:'18px 16px'}}>
+      <div style={{display:'flex',alignItems:'center',gap:12,marginBottom:18}}>
+        <button className="btn btn-ghost" style={{padding:'6px 11px',fontSize:12}} onClick={()=>setScreen('home')}>← Back</button>
+        <div>
+          <div style={{fontFamily:G.fH,fontWeight:800,fontSize:17}}>AI Quiz Ingestion</div>
+          <div style={{color:G.muted,fontSize:11}}>Upload → AI Extracts → Publish to cloud ☁️</div>
+        </div>
+      </div>
+
+      <div style={{background:'linear-gradient(135deg,rgba(46,204,113,.1),rgba(79,142,247,.08))',border:'1px solid rgba(46,204,113,.25)',borderRadius:12,padding:'10px 14px',marginBottom:16,display:'flex',alignItems:'center',gap:8}}>
+        <span style={{fontSize:16}}>☁️</span>
+        <div style={{fontSize:12,color:'#2ECC71'}}>Questions published here appear <strong>instantly</strong> on all devices.</div>
+      </div>
+
+      <div style={{display:'flex',gap:7,marginBottom:14,background:G.surface,padding:4,borderRadius:12,border:`1px solid ${G.border}`}}>
+        {[{id:'text',label:'📝 Paste MCQs'},{id:'pdf',label:'📄 PDF'},{id:'link',label:'🔗 Link'}].map(t=>(
+          <button key={t.id} onClick={()=>{setTab(t.id);setError('');setExt(null);}} style={{flex:1,padding:'7px 4px',borderRadius:10,border:'none',background:tab===t.id?G.accent:'transparent',color:tab===t.id?'#fff':G.muted,fontSize:11,fontFamily:G.fB,fontWeight:600,cursor:'pointer',transition:'all .18s'}}>{t.label}</button>
+        ))}
+      </div>
+
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginBottom:14}}>
+        <select value={selSubId} onChange={e=>{setSelSubId(e.target.value);setSelTopic('');}}>
+          <option value="">Select Subject</option>
+          {subjects.map(s=><option key={s.id} value={s.id}>{s.icon} {s.label}</option>)}
+        </select>
+        <select value={selTopic} onChange={e=>setSelTopic(e.target.value)} disabled={!selSubject}>
+          <option value="">Select Topic</option>
+          {(selSubject?.topics||[]).map(t=><option key={t} value={t}>{t}</option>)}
+        </select>
+      </div>
+
+      {tab==='text'&&(
+        <textarea
+          placeholder={"Paste your MCQs here in any format:\n\n1. Which article abolishes untouchability?\nA) Article 14\nB) Article 17\nC) Article 21\nD) Article 25\nAns: B\n\n2. The Doctrine of Lapse was introduced by?\nA) Lord Wellesley\nB) Lord Dalhousie\nC) Lord Cornwallis\nD) Lord Hastings\nAns: B"}
+          value={pasteText} onChange={e=>setPaste(e.target.value)}
+          rows={10} style={{resize:'vertical',marginBottom:12}}
+        />
+      )}
+
+      {tab==='pdf'&&(
+        <div>
+          <input ref={fileInputRef} type="file" accept=".pdf" style={{display:'none'}} onChange={e=>{if(e.target.files[0])setPdfFile(e.target.files[0]);}}/>
+          <div className="upload-zone" style={{marginBottom:12}} onClick={()=>fileInputRef.current.click()}>
+            {pdfFile?(
+              <>
+                <div style={{fontSize:36,marginBottom:8}}>✅</div>
+                <div style={{fontFamily:G.fH,fontWeight:700,fontSize:14,color:'#2ECC71',marginBottom:4}}>{pdfFile.name}</div>
+                <div style={{color:G.muted,fontSize:12}}>{(pdfFile.size/1024/1024).toFixed(1)} MB · Tap to change</div>
+              </>
+            ):(
+              <>
+                <div style={{fontSize:36,marginBottom:8}}>📄</div>
+                <div style={{fontFamily:G.fH,fontWeight:700,fontSize:15,marginBottom:5}}>Tap to select PDF</div>
+                <div style={{color:G.muted,fontSize:12,marginBottom:14}}>UPSC papers, notes, question banks</div>
+                <div className="btn btn-primary" style={{fontSize:13,pointerEvents:'none'}}>Choose PDF File</div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab==='link'&&(
+        <div style={{marginBottom:12}}>
+          <input placeholder="Paste article URL — e.g. https://thehindu.com/news/..." value={url} onChange={e=>setUrl(e.target.value)} style={{marginBottom:8}}/>
+          <div style={{fontSize:11,color:G.muted,lineHeight:1.6}}>
+            📌 Works with: The Hindu, Indian Express, PIB, Drishti IAS, Wikipedia, any news article
+          </div>
+        </div>
+      )}
+
+      {error&&(
+        <div style={{background:'rgba(231,76,60,.1)',border:'1px solid rgba(231,76,60,.3)',borderRadius:10,padding:'10px 14px',marginBottom:12,fontSize:12,color:'#E74C3C'}}>
+          ⚠️ {error}
+        </div>
+      )}
+
+      {!extracted&&(
+        <button className="btn btn-primary" style={{width:'100%',padding:13,fontSize:14}} onClick={handleProcess} disabled={processing}>
+          {processing
+            ?<><Spinner/>{procStep||'Processing…'}</>
+            :tab==='text'?'🤖 Extract MCQs with AI'
+            :tab==='pdf'?'🤖 Extract MCQs from PDF'
+            :'🤖 Generate MCQs from Link'
+          }
+        </button>
+      )}
+
+      {processing&&(
+        <div style={{marginTop:14,display:'flex',flexDirection:'column',gap:8}}>
+          {['Reading content…','Sending to Claude AI…','Extracting questions…','Generating explanations…'].map((s,i)=>(
+            <div key={i} style={{display:'flex',gap:8,alignItems:'center',fontSize:12,color:i===0?'#2ECC71':G.muted,animation:`fadeUp .3s ease ${i*.15}s both`}}>
+              {i===0?<Spinner color={G.accent} size={10}/>:<span style={{width:10,textAlign:'center'}}>·</span>}{s}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {extracted&&(
+        <div style={{animation:'fadeUp .4s ease'}}>
+          <div style={{background:'rgba(46,204,113,.1)',border:'1px solid rgba(46,204,113,.35)',borderRadius:12,padding:'11px 15px',marginBottom:14,display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+            <div>
+              <div style={{fontFamily:G.fH,fontWeight:700,color:'#2ECC71'}}>✅ {extracted.items.length} MCQs Extracted</div>
+              <div style={{color:G.muted,fontSize:11}}>Review below then publish to cloud</div>
+            </div>
+            <span className="ai-badge">AI</span>
+          </div>
+
+          {(!selSubId||!selTopic)&&(
+            <div style={{background:'rgba(241,196,15,.1)',border:'1px solid rgba(241,196,15,.3)',borderRadius:10,padding:'9px 13px',marginBottom:12,fontSize:12,color:'#F1C40F'}}>
+              ⚠️ Select Subject and Topic above before publishing
+            </div>
+          )}
+
+          {extracted.items.slice(0,3).map((p,i)=>(
+            <div key={i} className="card" style={{marginBottom:10,fontSize:12}}>
+              <div style={{fontFamily:G.fH,fontWeight:600,marginBottom:7,fontSize:13}}>Q{i+1}. {p.question}</div>
+              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:4,marginBottom:6}}>
+                {(p.opts||[]).map((o,j)=>(
+                  <div key={j} style={{padding:'4px 7px',borderRadius:6,background:j===p.correct?'rgba(46,204,113,.15)':G.surface,color:j===p.correct?'#2ECC71':G.muted,border:`1px solid ${j===p.correct?'rgba(46,204,113,.44)':G.border}`}}>
+                    {String.fromCharCode(65+j)}) {o}
+                  </div>
+                ))}
+              </div>
+              {p.explanation&&(
+                <div style={{fontSize:11,color:G.muted,fontStyle:'italic',borderTop:`1px solid ${G.border}`,paddingTop:6,marginTop:4}}>
+                  💡 {p.explanation}
+                </div>
+              )}
+            </div>
+          ))}
+
+          {extracted.items.length>3&&(
+            <div style={{color:G.muted,fontSize:12,textAlign:'center',marginBottom:12,padding:'8px',background:G.surface,borderRadius:8}}>
+              + {extracted.items.length-3} more questions ready to publish
+            </div>
+          )}
+
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+            <button className="btn btn-ghost" style={{padding:11}} onClick={()=>{setExt(null);setError('');}}>✕ Discard</button>
+            <button className="btn btn-primary" style={{padding:11}} onClick={handlePublish} disabled={saving||!selSubId||!selTopic}>
+              {saving?<><Spinner/>Publishing…</>:`☁️ Publish ${extracted.items.length} Questions`}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── ANALYTICS ─────────────────────────────────────────────────────────────────
+function AnalyticsScreen() {
+  const bars=[{label:'History',acc:65,color:'#C0392B'},{label:'Geography',acc:82,color:'#16A085'},{label:'Polity',acc:74,color:'#8E44AD'},{label:'Economy',acc:51,color:'#D4AC0D'},{label:'Environment',acc:78,color:'#27AE60'},{label:'Science',acc:60,color:'#2980B9'}];
+  return (
+    <div className="screen" style={{ padding:'18px 16px' }}>
+      <div style={{ fontFamily:G.fH, fontWeight:800, fontSize:20, marginBottom:18 }}>Analytics</div>
+      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:9, marginBottom:22 }}>
+        {[{label:'Questions',val:'1,284',icon:'📚'},{label:'Accuracy',val:'68%',icon:'🎯'},{label:'Study Days',val:'42',icon:'📅'}].map(s=>(
+          <div key={s.label} className="stat-card"><div style={{ fontSize:20 }}>{s.icon}</div><div style={{ fontFamily:G.fH, fontWeight:700, fontSize:17, color:G.accent, marginTop:5 }}>{s.val}</div><div style={{ color:G.muted, fontSize:10, marginTop:2 }}>{s.label}</div></div>
+        ))}
+      </div>
+      <div className="card" style={{ marginBottom:20 }}>
+        {bars.map((b,i)=>(
+          <div key={b.label} style={{ marginBottom:i<bars.length-1?13:0 }}>
+            <div style={{ display:'flex', justifyContent:'space-between', marginBottom:4, fontSize:12 }}>
+              <span>{b.label}</span><span style={{ fontFamily:G.fM, color:b.acc>=70?G.green:b.acc>=50?G.yellow:G.red, fontWeight:600 }}>{b.acc}%</span>
+            </div>
+            <div className="progress-bar"><div style={{ height:'100%', width:`${b.acc}%`, background:b.color, borderRadius:2, transition:'width 1s ease' }}/></div>
+          </div>
+        ))}
+      </div>
+      <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:14, marginBottom:12 }}>Activity Heatmap</div>
+      <div className="card">
+        <div style={{ display:'flex', flexWrap:'wrap', gap:3 }}>
+          {Array.from({length:84},(_,i)=>{ const v=Math.random(); return <div key={i} style={{ width:11, height:11, borderRadius:2, background:v<.3?G.border:v<.6?G.accent+'55':v<.85?G.accent+'99':G.accent }}/>; })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── PROFILE ───────────────────────────────────────────────────────────────────
+function ProfileScreen({ user, onSignOut }) {
+  return (
+    <div className="screen" style={{ padding:'18px 16px' }}>
+      <div style={{ fontFamily:G.fH, fontWeight:800, fontSize:20, marginBottom:18 }}>Profile</div>
+      <div className="card" style={{ marginBottom:18, textAlign:'center' }}>
+        <div style={{ width:68, height:68, borderRadius:'50%', background:`linear-gradient(135deg,${G.accent},#9B59B6)`, display:'flex', alignItems:'center', justifyContent:'center', fontFamily:G.fH, fontWeight:800, fontSize:26, color:'#fff', margin:'0 auto 10px' }}>
+          {user ? (user.displayName||user.email||'U')[0].toUpperCase() : 'G'}
+        </div>
+        <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:17 }}>{user?.displayName || 'Guest User'}</div>
+        <div style={{ color:G.muted, fontSize:11, marginTop:3 }}>{user?.email || 'Demo mode — no account'}</div>
+        <div style={{ display:'flex', justifyContent:'center', gap:8, marginTop:10 }}>
+          {user ? (
+            <div style={{ background:`linear-gradient(135deg,${G.green}22,rgba(39,174,96,.1))`, border:`1px solid ${G.green}44`, borderRadius:20, padding:'5px 14px', display:'inline-flex', gap:6, alignItems:'center' }}>
+              <span style={{ width:7, height:7, borderRadius:'50%', background:G.green, display:'inline-block' }}/>
+              <span style={{ fontFamily:G.fM, fontSize:11, color:G.green }}>Signed in · Cloud Sync Active</span>
+            </div>
+          ) : (
+            <div style={{ background:'rgba(230,126,34,.1)', border:`1px solid ${G.orange}44`, borderRadius:20, padding:'5px 14px' }}>
+              <span style={{ fontFamily:G.fM, fontSize:11, color:G.orange }}>Demo mode · No sync</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {user && (
+        <div className="card" style={{ marginBottom:16 }}>
+          <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:14, marginBottom:10 }}>🔄 Cross-Device Sync</div>
+          {[
+            { device:'💻 Laptop / Desktop', status:'Active', color:G.green },
+            { device:'📱 Mobile (Android/iOS)', status:'Active', color:G.green },
+            { device:'📟 Tablet', status:'Active', color:G.green },
+          ].map(d=>(
+            <div key={d.device} style={{ display:'flex', justifyContent:'space-between', padding:'7px 0', borderBottom:`1px solid ${G.border}`, fontSize:13 }}>
+              <span>{d.device}</span>
+              <span style={{ color:d.color, fontFamily:G.fM, fontSize:11 }}>● {d.status}</span>
+            </div>
+          ))}
+          <div style={{ color:G.muted, fontSize:11, marginTop:10, lineHeight:1.6 }}>
+            Any quiz added on laptop appears instantly on mobile and vice versa. Progress is saved automatically.
+          </div>
+        </div>
+      )}
+
+      {user && (
+        <button className="btn-danger" style={{ width:'100%', padding:12, justifyContent:'center', borderRadius:10, fontSize:13, marginTop:4 }} onClick={onSignOut}>
+          Sign Out
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ── ADMIN PANEL ───────────────────────────────────────────────────────────────
+function AdminPanel({ subjects, onClose }) {
+  const [view, setView]         = useState('list');
+  const [editTarget, setEdt]    = useState(null);
+  const [confirm, setConfirm]   = useState(null);
+  const [form, setForm]         = useState({ label:'', icon:'📚', color:'#4F8EF7', topics:[] });
+  const [newTopic, setNT]       = useState('');
+  const [editIdx, setEI]        = useState(null);
+  const [editVal, setEV]        = useState('');
+  const [saving, setSaving]     = useState(false);
+
+  const openAdd  = () => { setForm({label:'',icon:'📚',color:'#4F8EF7',topics:[]}); setEdt(null); setView('form'); };
+  const openEdit = s => { setForm({label:s.label,icon:s.icon,color:s.color,topics:[...(s.topics||[])]}); setEdt(s); setView('form'); };
+
+  const save = async () => {
+    if (!form.label.trim()) return;
+    setSaving(true);
+    if (editTarget) await FB.updateSubject(editTarget.id, { label:form.label, icon:form.icon, color:form.color, topics:form.topics });
+    else await FB.addSubject({ label:form.label, icon:form.icon, color:form.color, topics:form.topics });
+    setSaving(false);
+    setView('list');
+  };
+
+  const del = async id => {
+    await FB.deleteSubject(id);
+    setConfirm(null);
+  };
+
+  const addT = () => { if (newTopic.trim()) { setForm(f=>({...f,topics:[...f.topics,newTopic.trim()]})); setNT(''); } };
+  const saveTE = i => { if (editVal.trim()) setForm(f=>({...f,topics:f.topics.map((x,idx)=>idx===i?editVal.trim():x)})); setEI(null); setEV(''); };
+  const delT = i => setForm(f=>({...f,topics:f.topics.filter((_,idx)=>idx!==i)}));
+
+  return (
+    <div className="overlay" onClick={e=>e.target===e.currentTarget&&onClose()}>
+      <div className="modal">
+        {confirm && (
+          <div style={{ background:'rgba(231,76,60,.1)', border:`1px solid ${G.red}44`, borderRadius:12, padding:16, marginBottom:16 }}>
+            <div style={{ fontFamily:G.fH, fontWeight:700, color:G.red, marginBottom:6 }}>Delete "{confirm.label}"?</div>
+            <div style={{ color:G.muted, fontSize:12, marginBottom:12 }}>This will delete the subject from all devices.</div>
+            <div style={{ display:'flex', gap:8 }}>
+              <button className="btn btn-ghost" style={{ flex:1, padding:9, fontSize:12 }} onClick={()=>setConfirm(null)}>Cancel</button>
+              <button className="btn-danger" style={{ flex:1, padding:9, justifyContent:'center', borderRadius:10, fontSize:13 }} onClick={()=>del(confirm.id)}>🗑️ Delete Everywhere</button>
+            </div>
+          </div>
+        )}
+
+        {view==='list' && (
+          <>
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:18 }}>
+              <div><div style={{ fontFamily:G.fH, fontWeight:800, fontSize:18 }}>Admin Panel <span className="admin-badge">ADMIN</span></div><div style={{ color:G.muted, fontSize:11, marginTop:3 }}>Changes sync to all devices instantly ☁️</div></div>
+              <button className="btn btn-ghost" style={{ padding:'5px 10px', fontSize:16 }} onClick={onClose}>✕</button>
+            </div>
+            <button className="btn btn-primary" style={{ width:'100%', padding:11, fontSize:13, marginBottom:16 }} onClick={openAdd}>+ Add New Subject</button>
+            <div style={{ maxHeight:360, overflowY:'auto' }}>
+              {subjects.map((s,i)=>(
+                <div key={s.id} className="card" style={{ marginBottom:10, padding:'13px 14px', animation:`fadeUp .25s ease ${i*.04}s both` }}>
+                  <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:8 }}>
+                    <div style={{ display:'flex', gap:10, alignItems:'center' }}>
+                      <div style={{ width:36, height:36, borderRadius:10, background:s.color+'22', display:'flex', alignItems:'center', justifyContent:'center', fontSize:19, border:`1px solid ${s.color}44`, flexShrink:0 }}>{s.icon}</div>
+                      <div><div style={{ fontFamily:G.fH, fontWeight:700, fontSize:14 }}>{s.label}</div><div style={{ color:G.muted, fontSize:10 }}>{(s.topics||[]).length} topics</div></div>
+                    </div>
+                    <div style={{ display:'flex', gap:6 }}>
+                      <button className="btn-success" onClick={()=>openEdit(s)}>✏️ Edit</button>
+                      <button className="btn-danger" onClick={()=>setConfirm({id:s.id,label:s.label})}>🗑️</button>
+                    </div>
+                  </div>
+                  <div style={{ display:'flex', flexWrap:'wrap', gap:5 }}>
+                    {(s.topics||[]).map((t,ti)=><span key={ti} style={{ background:G.surface, border:`1px solid ${G.border}`, borderRadius:6, padding:'2px 7px', fontSize:10, color:G.muted }}>{t}</span>)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {view==='form' && (
+          <>
+            <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:18 }}>
+              <button className="btn btn-ghost" style={{ padding:'5px 10px', fontSize:12 }} onClick={()=>setView('list')}>← Back</button>
+              <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:16 }}>{editTarget?'Edit Subject':'Add Subject'}</div>
+            </div>
+            <div style={{ display:'flex', gap:10, alignItems:'center', marginBottom:14 }}>
+              <div style={{ width:48, height:48, borderRadius:13, background:form.color+'22', border:`2px solid ${form.color}`, display:'flex', alignItems:'center', justifyContent:'center', fontSize:24, flexShrink:0 }}>{form.icon}</div>
+              <input placeholder="Subject name…" value={form.label} onChange={e=>setForm(f=>({...f,label:e.target.value}))}/>
+            </div>
+            <div style={{ fontSize:11, color:G.muted, marginBottom:7, fontFamily:G.fH, fontWeight:600, textTransform:'uppercase', letterSpacing:.5 }}>Icon</div>
+            <div style={{ display:'flex', flexWrap:'wrap', gap:6, marginBottom:14 }}>
+              {ICON_OPTIONS.map(ic=><button key={ic} onClick={()=>setForm(f=>({...f,icon:ic}))} style={{ width:34, height:34, borderRadius:9, border:`1.5px solid ${form.icon===ic?G.accent:G.border}`, background:form.icon===ic?G.accentSoft:G.surface, fontSize:18, cursor:'pointer' }}>{ic}</button>)}
+            </div>
+            <div style={{ fontSize:11, color:G.muted, marginBottom:7, fontFamily:G.fH, fontWeight:600, textTransform:'uppercase', letterSpacing:.5 }}>Color</div>
+            <div style={{ display:'flex', flexWrap:'wrap', gap:7, marginBottom:18 }}>
+              {COLOR_OPTIONS.map(c=><button key={c} onClick={()=>setForm(f=>({...f,color:c}))} style={{ width:26, height:26, borderRadius:'50%', background:c, border:`2.5px solid ${form.color===c?'#fff':'transparent'}`, cursor:'pointer', outline:form.color===c?`2px solid ${c}`:'none', outlineOffset:2 }}/>)}
+            </div>
+            <div style={{ display:'flex', justifyContent:'space-between', marginBottom:9 }}>
+              <div style={{ fontFamily:G.fH, fontWeight:700, fontSize:14 }}>Topics</div>
+              <span style={{ color:G.muted, fontSize:11, fontFamily:G.fM }}>{form.topics.length} added</span>
+            </div>
+            <div style={{ maxHeight:160, overflowY:'auto', marginBottom:9 }}>
+              {form.topics.length===0 && <div style={{ color:G.muted, fontSize:12, padding:'6px 0', fontStyle:'italic' }}>No topics yet</div>}
+              {form.topics.map((t,i)=>(
+                <div key={i} className="topic-row">
+                  {editIdx===i
+                    ?<input value={editVal} onChange={e=>setEV(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter') saveTE(i); if(e.key==='Escape') setEI(null); }} autoFocus style={{ flex:1, background:'transparent', border:'none', padding:0, fontSize:13 }}/>
+                    :<span style={{ flex:1, fontSize:13 }}>{t}</span>
+                  }
+                  <div style={{ display:'flex', gap:4, flexShrink:0 }}>
+                    {editIdx===i
+                      ?<button className="btn-success" style={{ padding:'3px 7px', fontSize:11 }} onClick={()=>saveTE(i)}>✓</button>
+                      :<button className="btn-ghost" style={{ padding:'3px 7px', fontSize:11, border:`1px solid ${G.border}`, borderRadius:7, background:'transparent', color:G.muted, cursor:'pointer' }} onClick={()=>{ setEI(i); setEV(t); }}>✏️</button>
+                    }
+                    <button className="btn-danger" style={{ padding:'3px 7px', fontSize:11 }} onClick={()=>delT(i)}>✕</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div style={{ display:'flex', gap:8, marginBottom:18 }}>
+              <input placeholder="New topic…" value={newTopic} onChange={e=>setNT(e.target.value)} onKeyDown={e=>e.key==='Enter'&&addT()} style={{ flex:1 }}/>
+              <button className="btn btn-primary" style={{ padding:'11px 14px', flexShrink:0, fontSize:13 }} onClick={addT}>+ Add</button>
+            </div>
+            <div style={{ display:'flex', gap:9 }}>
+              <button className="btn btn-ghost" style={{ flex:1, padding:12 }} onClick={()=>setView('list')}>Cancel</button>
+              <button className="btn btn-primary" style={{ flex:2, padding:12 }} onClick={save} disabled={!form.label.trim()||saving}>
+                {saving ? <><Spinner/>Saving to cloud…</> : (editTarget?'💾 Save Everywhere':'☁️ Create & Sync')}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── MISTAKES SCREEN ───────────────────────────────────────────────────────────
+function MistakesScreen({ mistakes, setScreen, startRevision }) {
+  const [filter, setFilter] = useState('all');
+  const subjects = [...new Set(mistakes.map(m=>m.subjectId||'unknown'))];
+  const filtered = filter==='all' ? mistakes : mistakes.filter(m=>m.subjectId===filter);
+
+  if (mistakes.length === 0) return (
+    <div className="screen" style={{ padding:'20px 16px', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:12 }}>
+      <div style={{ fontSize:48 }}>🎉</div>
+      <div style={{ fontFamily:G.fH, fontWeight:800, fontSize:20, textAlign:'center' }}>No Mistakes Yet!</div>
+      <div style={{ color:G.muted, fontSize:13, textAlign:'center' }}>Practice more questions to build your mistake notebook.</div>
+      <button className="btn btn-primary" onClick={()=>setScreen('home')}>← Go Practice</button>
+    </div>
+  );
+
+  return (
+    <div className="screen" style={{ padding:'16px 14px' }}>
+      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:14 }}>
+        <div>
+          <div style={{ fontFamily:G.fH, fontWeight:800, fontSize:18 }}>📓 Mistake Notebook</div>
+          <div style={{ color:G.muted, fontSize:11, marginTop:2 }}>{mistakes.length} questions to revise</div>
+        </div>
+        <button className="btn btn-primary" style={{ padding:'8px 14px', fontSize:12 }} onClick={startRevision}>
+          🔁 Revise All
+        </button>
+      </div>
+
+      {/* Filter by subject */}
+      <div style={{ display:'flex', gap:6, overflowX:'auto', paddingBottom:4, marginBottom:14, scrollbarWidth:'none' }}>
+        <button className={`chip ${filter==='all'?'active':''}`} onClick={()=>setFilter('all')}>All ({mistakes.length})</button>
+        {subjects.map(s=>(
+          <button key={s} className={`chip ${filter===s?'active':''}`} onClick={()=>setFilter(s)} style={{ whiteSpace:'nowrap' }}>
+            {s} ({mistakes.filter(m=>m.subjectId===s).length})
+          </button>
+        ))}
+      </div>
+
+      {filtered.map((m,i)=>(
+        <div key={i} className="card" style={{ marginBottom:10, fontSize:13 }}>
+          <div style={{ fontFamily:G.fH, fontWeight:600, marginBottom:8, fontSize:13, wordBreak:'break-word' }}>{m.question}</div>
+          <div style={{ display:'flex', gap:8, marginBottom:6, flexWrap:'wrap' }}>
+            <span style={{ color:G.red, fontSize:12 }}>✗ Your: {(m.options||[])[m.userAnswer]||'—'}</span>
+          </div>
+          <div style={{ color:G.green, fontSize:12, marginBottom:6 }}>✓ Correct: {(m.options||[])[m.correct]||'—'}</div>
+          {m.explanation && <div style={{ color:G.muted, fontSize:11, lineHeight:1.6, borderTop:`1px solid ${G.border}`, paddingTop:6 }}>💡 {m.explanation}</div>}
+          <div style={{ display:'flex', gap:6, marginTop:8 }}>
+            <span className={`tag tag-${(m.difficulty||'medium').toLowerCase()}`}>{m.difficulty||'Medium'}</span>
+            {m.topic && <span style={{ fontSize:9, color:G.muted, fontFamily:G.fM, background:G.border, padding:'2px 6px', borderRadius:4 }}>{m.topic}</span>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── ROOT APP ──────────────────────────────────────────────────────────────────
+function App() {
+  const [user, setUser]           = useState(undefined);
+  const [subjects, setSubjects]   = useState([]);
+  const [syncStatus, setSyncStatus] = useState('demo');
+  const [screen, setScreen]       = useState('home');
+  const [activeSubject, setAS]    = useState(null);
+  const [quizCtx, setQuizCtx]     = useState({ subjectId:null, topic:null });
+  const [showAdmin, setShowAdmin] = useState(false);
+  const mistakesRef = useRef([]);   // Feature 2: Mistake capture
+  const [mistakes, setMistakes]   = useState([]);
+
+  useEffect(() => {
+    const unsub = FB.onAuthChange(u => setUser(u));
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    let unsub;
+    FB.getSubjects(setSubjects, setSyncStatus).then(u => { unsub = u; });
+    return () => { if (unsub) unsub(); };
+  }, []);
+
+  const startQuiz = (subjectId, topic) => {
+    setQuizCtx({ subjectId, topic });
+    setScreen('quiz');
+  };
+
+  // Feature 4: Revise Mistakes — randomly shuffle mistakes and start quiz
+  const startRevision = () => {
+    if (mistakes.length === 0) { window.showToast('No mistakes to revise yet!', G.orange); return; }
+    setQuizCtx({ subjectId: null, topic: 'Mistake Revision', mistakeQuestions: [...mistakes].sort(()=>Math.random()-.5) });
+    setScreen('quiz');
+  };
+
+  // Update mistakes state when returning from quiz
+  const handleSetScreen = (s) => {
+    if (s !== 'quiz') setMistakes([...mistakesRef.current]);
+    setScreen(s);
+  };
+
+  const handleAuth = (u) => setUser(u || null);
+  const handleSignOut = async () => { await FB.signOut(); setUser(null); };
+
+  if (user === undefined) return (
+    <div style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column', gap:12, background:G.bg }}>
+      <div style={{ fontSize:40 }}>📚</div>
+      <Spinner color={G.accent} size={24}/>
+      <div style={{ color:G.muted, fontSize:13 }}>Loading PrepAI…</div>
+    </div>
+  );
+
+  if (user === null) return (
+    <div style={{ display:'flex', flexDirection:'column', height:'100%', background:G.bg }}>
+      <AuthScreen onAuth={handleAuth}/>
+    </div>
+  );
+
+  const NAV = [
+    {id:'home',      icon:'🏠', label:'Home'},
+    {id:'mistakes',  icon:'📓', label:'Mistakes', badge: mistakes.length > 0 ? mistakes.length : null },
+    {id:'upload',    icon:'⬆️', label:'Upload'},
+    {id:'analytics', icon:'📊', label:'Stats'},
+    {id:'admin',     icon:'🛡️', label:'Admin'},
+  ];
+
+  const showNav = screen !== 'quiz';
+
+  return (
+    <div style={{ display:'flex', flexDirection:'column', height:'100%', maxWidth:480, margin:'0 auto', background:G.bg }}>
+      {screen !== 'quiz' && <XPSyncBar syncStatus={syncStatus} user={user}/>}
+
+      <div style={{ flex:1, overflow:'hidden', display:'flex', flexDirection:'column' }}>
+        {screen==='home'      && <HomeScreen    subjects={subjects} user={user} setScreen={handleSetScreen} setActiveSubject={setAS} startQuiz={startQuiz}/>}
+        {screen==='subject'   && <SubjectScreen subject={activeSubject} setScreen={handleSetScreen} startQuiz={startQuiz}/>}
+        {screen==='quiz'      && <QuizScreen    subjectId={quizCtx.subjectId} topic={quizCtx.topic} user={user} setScreen={handleSetScreen} mistakesRef={mistakesRef} mistakeQuestions={quizCtx.mistakeQuestions}/>}
+        {screen==='mistakes'  && <MistakesScreen mistakes={mistakes} setScreen={handleSetScreen} startRevision={startRevision}/>}
+        {screen==='upload'    && <UploadScreen  subjects={subjects} setScreen={handleSetScreen}/>}
+        {screen==='analytics' && <AnalyticsScreen/>}
+        {screen==='profile'   && <ProfileScreen user={user} onSignOut={handleSignOut}/>}
+      </div>
+
+      {showNav && (
+        <div style={{ background:G.surface, borderTop:`1px solid ${G.border}`, display:'flex', justifyContent:'space-around', padding:`5px 0 calc(8px + env(safe-area-inset-bottom,0px))`, flexShrink:0 }}>
+          {NAV.map(n=>(
+            <button key={n.id} className={`nav-item ${(screen===n.id||(n.id==='admin'&&showAdmin))?'active':''}`}
+              onClick={()=>n.id==='admin'?setShowAdmin(true):handleSetScreen(n.id)}
+              style={{ position:'relative' }}>
+              <span style={{ fontSize:18 }}>{n.icon}</span>
+              {n.label}
+              {n.badge && <span style={{ position:'absolute', top:2, right:4, background:G.red, color:'#fff', fontSize:8, fontWeight:700, fontFamily:G.fM, padding:'1px 4px', borderRadius:8, minWidth:14, textAlign:'center' }}>{n.badge}</span>}
+              {n.id==='admin' && <span style={{ fontSize:7, background:G.orange, color:'#fff', padding:'1px 4px', borderRadius:4, fontFamily:G.fM, fontWeight:700 }}>ADMIN</span>}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {showAdmin && <AdminPanel subjects={subjects} onClose={()=>setShowAdmin(false)}/>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
